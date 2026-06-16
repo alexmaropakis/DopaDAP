@@ -1,2 +1,2 @@
 # PraxisDAP
-Data Analysis Pipeline for the DoPraxis ICSS task.
+Data Analysis Pipeline for closed-loop, optogenetic behavioral data.
