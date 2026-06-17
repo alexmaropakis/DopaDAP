@@ -60,7 +60,7 @@ function [raw, bin, t, Fs] = preprocess_signals(data)
     %%% AS WE GET THE VALUES FOR LED, IR, SYNC IMPLEMENT ACCORDINGLY!!!
 
     % Save as bin 
-    bin = table(binary_signal_laser, binary_signal_lever, 'VariableNames', {'Laser','Lever'});
+    bin = table(double(binary_signal_laser), double(binary_signal_lever), 'VariableNames', {'Laser','Lever'});
 
     % Trial cap by rising edge 
     lever_on_idx = find(diff([0; bin.Lever]) == 1);  % one index per press onset
