@@ -14,14 +14,6 @@ Inputs:
 * Lever
 * Cameras (2X)
 
-Outputs:
-* Laser/LED pulse events
-*   Length
-*   Time
-* Lever pressing events
-*   Length
-*   Time
-
 # Lateralized Licking Task 
 Inputs:
 * Laser
