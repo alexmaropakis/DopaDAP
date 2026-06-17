@@ -15,7 +15,6 @@ addpath('./Methods'); % required to use methods .m files
 %% Configuration
 recordings_dir = "/Users/alexmaropakis/Projects/Project_DoPraxis/Recordings/";
 session_dir    = recordings_dir + "dopa_rew_40_2/"; % replace with name of animal & sessions being analyzed
-MAX_ILI_S      = 2;                 % max inter-lever interval (s); longer = inter-bout
 
 data = dir(fullfile(session_dir, "**", "*.mat"));
 data = data(~endsWith({data.name}, "_processed.mat"));
@@ -48,8 +47,7 @@ for k = 1:numel(data)
         sessions(end).ev     = ev;
         sessions(end).raw  = raw;   
 
-        fprintf("  %s: %d presses, %d laser events (mean IRI = %.1f s)\n", ...
-            name, ev.n_lever, ev.n_laser, mean(ev.IRI));
+        fprintf("  %s: %d presses, %d laser events \n", name, ev.n_lever, ev.n_laser);
 
     catch err
         fprintf(2, "ERROR!!! SKIPPED %s: %s\n", data(k).name, err.message);

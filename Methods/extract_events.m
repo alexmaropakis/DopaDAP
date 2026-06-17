@@ -26,7 +26,6 @@ function ev = extract_events(bin, Fs, opts)
     MAX_ILI_S = opts.max_ili_s;
 
     %% Lever events
-
     lever_on_idx  = find(diff([false; bin.Lever]) == 1);
     lever_off_idx = find(diff([bin.Lever; false]) == -1);
 
@@ -35,7 +34,6 @@ function ev = extract_events(bin, Fs, opts)
     ev.press_dur_s = (ev.lever_off_t - ev.lever_on_t) + 1/Fs;
 
     %% Laser events
-
     laser_on_idx  = find(diff([false; bin.Laser]) == 1);
     laser_off_idx = find(diff([bin.Laser; false]) == -1);
 
@@ -44,12 +42,10 @@ function ev = extract_events(bin, Fs, opts)
     ev.laser_dur_s = (ev.laser_off_t - ev.laser_on_t) + 1/Fs;
 
     %% Counts
-
     ev.n_lever = numel(ev.lever_on_t);
     ev.n_laser = numel(ev.laser_on_t);
 
     %% Classify presses: rewarded / refractory / unrewarded
-
     REWARD_LEAD = 0.05;  % laser may slightly precede recorded press onset
 
     rewarded = false(ev.n_lever, 1);
@@ -107,7 +103,6 @@ function ev = extract_events(bin, Fs, opts)
     ev.n_unrewarded = sum(unrewarded);
 
     %% Inter-lever intervals (within-bout)
-
     if ev.n_lever >= 2
 
         ILI_raw = ev.lever_on_t(2:end) - ev.lever_off_t(1:end-1);
@@ -123,7 +118,6 @@ function ev = extract_events(bin, Fs, opts)
     end
 
     %% Inter-reward intervals
-
     if ev.n_laser >= 2
         ev.IRI = diff(ev.laser_on_t);
     else
@@ -131,7 +125,6 @@ function ev = extract_events(bin, Fs, opts)
     end
 
     %% Laser-aligned presses
-
     % Use the rewarded presses identified above.
     laser_press_flag = rewarded;
 
@@ -143,7 +136,6 @@ function ev = extract_events(bin, Fs, opts)
         laser_idx < ev.n_lever);
 
     %% Pre/post reward latency analysis
-
     pre_mask = ...
         ~laser_press_flag(laser_idx - 1) & ...
         ~laser_press_flag(laser_idx - 2);
@@ -178,7 +170,6 @@ function ev = extract_events(bin, Fs, opts)
     end
 
     %% Pair each post-reward latency with preceding IRI
-
     n_pairs = min(numel(ev.IRI), numel(ev.ILI_post));
 
     ev.IRI_paired      = ev.IRI(1:n_pairs);
