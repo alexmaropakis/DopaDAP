@@ -1,5 +1,4 @@
-# PraxisDAP
-PracisDAP (Praxis Data Analysis Pipeline) is a MATLAB-based pipeline for synchronization, preprocessing, and analysis of behavioral optogenetic data for lever pressing and licking tasks.
+# PraxisDAP: MATLAB-based pipeline for processing behavioral optogenetic data for lever pressing and licking tasks
 
 # Structure
 1. Record behavioral data: lever pressing or licking, with optogenetics
