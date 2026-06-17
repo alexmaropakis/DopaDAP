@@ -10,7 +10,7 @@ Harvard Medical School, Sabatini Lab
 %}
 
 clear; close all; clc 
-addpath('./Methods'); % required to use methods .m files 
+addpath('./methods'); % required to use methods .m files 
 
 %% Configuration
 recordings_dir = "/Users/alexmaropakis/Projects/Project_DoPraxis/Recordings/";
