@@ -11,7 +11,6 @@ Harvard Medical School, Sabatini Lab
 
 clear; close all; clc 
 addpath('./methods'); % required for processing methods 
-addpath('./plotting'); % required for plotting methods 
 
 %% Configuration
 recordings_dir = "/Users/alexmaropakis/Projects/Project_DoPraxis/Recordings/"; % separate project dir with data
@@ -34,10 +33,10 @@ for k = 1:numel(data)
     processed = fullfile(folder, name + "_processed.mat");
     try
         if isfile(processed)
-            S = load(processed);
-            raw = S.raw;  bin = S.bin;  t = S.t;  Fs = S.Fs;
-            fprintf("Loaded %s\n", processed);
-            % [raw, bin, t, Fs] = preprocess_signals(source);
+            % S = load(processed);
+            % raw = S.raw;  bin = S.bin;  t = S.t;  Fs = S.Fs;
+            % fprintf("Loaded %s\n", processed);
+            [raw, bin, t, Fs] = preprocess_signals(source);
         else
             [raw, bin, t, Fs] = preprocess_signals(source);
         end
@@ -46,6 +45,7 @@ for k = 1:numel(data)
         ev = extract_events(bin, Fs);
 
         sessions(end+1).name = name;
+        sessions(end).folder = folder;
         sessions(end).bin    = bin;
         sessions(end).t      = t;
         sessions(end).Fs     = Fs;
@@ -57,6 +57,8 @@ for k = 1:numel(data)
         sessions(end).lever_off_t = ev.lever_off_t;
         sessions(end).laser_on_t  = ev.laser_on_t;
         sessions(end).laser_off_t = ev.laser_off_t;
+        sessions(end).press_dur_s = ev.press_dur_s;
+        sessions(end).laser_dur_s = ev.laser_dur_s;
         sessions(end).ILI      = ev.ILI;
         sessions(end).ILI_raw  = ev.ILI_raw;
         sessions(end).ILI_mask = ev.ILI_mask;
@@ -76,6 +78,131 @@ for k = 1:numel(data)
 end
 fprintf("\nLoaded %d sessions.\n", numel(sessions));
 
-%% Plotting 
+%%% Plotting 
 
-% Peak Detection QC
+%% Peak Detection QC
+for s = sessions
+    % disp(sessions) 
+
+    [~, lever_peak_locs] = findpeaks(s.bin.Lever);
+    [~, laser_peak_locs] = findpeaks(s.bin.Laser);
+
+    % identify inter-bout gaps 
+    max_ili_s = 2; 
+    gap_mask = s.ILI_raw > max_ili_s;
+    gap_start = s.lever_off_t(find(gap_mask));
+    gap_end = s.lever_on_t(find(gap_mask)+1);
+    gap_dur = gap_end - gap_start; 
+
+    % zoom window (for plotting) 
+    zoom_center_s = s.laser_on_t(min(30,s.n_laser)); % zoom in on n laser event 
+    zoom_half_s = 10; % +/- window 
+    zoom_win = [max(0, zoom_center_s - zoom_half_s), ...
+        min(t(end), zoom_center_s + zoom_half_s)];
+    
+    % initialize figure 1
+    fig1 = figure('Color','w','Position',[100 100 900 900]);
+
+    % Plot lever raster 
+    ax1 = subplot(4,1,1);
+    plot(s.bin.Time, s.bin.Lever, 'Color', [0.85 0.85, 0.85], 'LineWidth', 0.5); hold on
+    plot(s.bin.Time(lever_peak_locs), s.bin.Lever(lever_peak_locs), 'v', ...
+        'MarkerSize',3,'MarkerFaceColor',CLR_LEVER,'MarkerEdgeColor',CLR_LEVER);
+    ylabel('Lever Press Binary State');
+    title(sprintf('Lever - %d presses detected', numel(lever_peak_locs)));
+    ylim([-0.2 1.4]);
+    xlim([0 s.bin.Time(end)]);
+    box off;
+    set(gca,'TickDir','out');
+    set(gca,'YTick',[0 1],'YTickLabel',{'Off','On'});
+
+    % Plot laser raster 
+    ax2 = subplot(4,1,2);
+    plot(s.bin.Time, s.bin.Laser, 'Color',[0.85 0.85 0.85],'LineWidth',0.5);
+    hold on
+    plot(s.bin.Time(laser_peak_locs),s.bin.Laser(laser_peak_locs),'v',...
+        'MarkerSize',3,'MarkerFaceColor',CLR_LASER,'MarkerEdgeColor',CLR_LASER);
+    ylabel('Laser Binary State');
+    title(sprintf('Laser — %d events detected', numel(laser_peak_locs)));
+    ylim([-0.2 1.4]); 
+    xlim([0 s.bin.Time(end)]); 
+    box off; 
+    set(gca,'TickDir','out');
+    set(gca,'YTick',[0 1],'YTickLabel',{'Off','On'});
+    xlabel('Session Time (s)');
+
+    % Plot zoomed overlay of lever and laser colocalization 
+    ax3 = subplot(4,1,3);
+    zoom_mask = s.bin.Time >= zoom_win(1) & s.bin.Time <= zoom_win(2);
+    t_zoom = s.bin.Time(zoom_mask);
+
+    patch([t_zoom; flipud(t_zoom)], ...
+        [s.bin.Lever(zoom_mask); zeros(sum(zoom_mask),1)], ...
+        CLR_LEVER, 'FaceAlpha' ,0.4,'EdgeColor' ,'none');
+    hold on
+    patch([t_zoom; flipud(t_zoom)], ...
+        [s.bin.Laser(zoom_mask) * 0.8; zeros(sum(zoom_mask),1)], ...
+        CLR_LASER, 'FaceAlpha', 0.4, 'EdgeColor', 'none');
+    
+    plot(t_zoom, s.bin.Lever(zoom_mask), 'Color', CLR_LEVER, 'LineWidth', 1.2);
+    plot(t_zoom, s.bin.Laser(zoom_mask) * 0.8, 'Color', CLR_LASER, 'LineWidth', 1.2);
+
+    lp_zoom = lever_peak_locs(s.bin.Time(lever_peak_locs) >= zoom_win(1) & s.bin.Time(lever_peak_locs) <= zoom_win(2));
+    ls_zoom = laser_peak_locs(s.bin.Time(laser_peak_locs) >= zoom_win(1) & s.bin.Time(laser_peak_locs) <= zoom_win(2));
+
+    plot(s.bin.Time(lp_zoom), s.bin.Lever(lp_zoom), 'v', ...
+        'MarkerSize', 6, 'MarkerFaceColor', CLR_LEVER, 'MarkerEdgeColor', CLR_LEVER);
+    plot(s.bin.Time(ls_zoom), s.bin.Laser(ls_zoom)*0.8, 'v',...
+        'MarkerSize', 6, 'MarkerFaceColor', CLR_LASER, 'MarkerEdgeColor', CLR_LASER);
+    
+    ylabel('Binary State');
+    xlabel('Session Time (s)');
+    lg = legend({'Lever','Laser'}, 'Location', 'northwest','Box','on');
+    annotation('textbox', ax3.Position .* [1 1 0.3 0.08] + [0 0.04 0 0], ...
+        'String', sprintf('Mean laser dur: %.0f ms', mean(s.laser_dur_s)*1000), ...
+        'FitBoxToText','on','EdgeColor','none', ...
+        'FontSize',9,'Color',CLR_LASER,'Units','normalized');
+    title(sprintf('Zoom: %.0f – %.0f s into Session Time', zoom_win(1), zoom_win(2)));
+    box off; 
+    set(gca,'TickDir','out');
+    set(gca,'YTick',[0 0.8 1],'YTickLabel',{'Off','Laser On','Lever On'});
+    
+    % Lever raster with inter-bout gaps overlaid in color 
+    ax4 = subplot(4,1,4);
+    plot(s.bin.Time, s.bin.Lever, 'Color',[0.85 0.85 0.85],'LineWidth',0.5); 
+    hold on
+    for g = 1:numel(gap_start)
+        patch([gap_start(g) gap_end(g) gap_end(g) gap_start(g)], ...
+            [-0.2 -0.2 1.4 1.4], CLR_GAP, ...
+            'FaceAlpha',0.3,'EdgeColor',CLR_GAP,'EdgeAlpha',0.4);
+    end
+    ylabel('Lever Press State');
+    title(sprintf('Inter-Bout Gaps >%.0f s  (n = %d,  mean = %.1f s)', ...
+        max_ili_s, sum(gap_mask), mean(gap_dur)));
+    ylim([-0.2 1.4]); 
+    xlim([0 s.bin.Time(end)]); 
+    box off; 
+    set(gca,'TickDir','out');
+    set(gca,'YTick',[0 1],'YTickLabel',{'Off','On'});
+    xlabel('Session Time (s)');
+
+    sgtitle('Peak Detection','FontWeight','bold');
+
+    outdir = s.folder; 
+
+    save_fig(fig1, outdir, name, '1_PeakDetectionQC');
+
+end
+
+%% Session paramerers over time 
+
+
+
+%% Session summary 
+
+
+%% Peri-event rasters 
+
+
+
+%% Statistics? 

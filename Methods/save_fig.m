@@ -1,10 +1,19 @@
-function save_fig(fig,outdir,name,tag)
-    outdir=char(outdir);
-    name=char(name);
-    tag=char(tag);
+function save_fig(fig, outdir, name, tag)
 
-    base=fullfile(outdir,[name '_' tag]);
+    outdir = char(outdir);
+    name   = char(name);
+    tag    = char(tag);
 
-    saveas(fig, [base '.png'], 'Resolution', 600);
-    exportgraphics(fig, [base '.pdf'], 'ContentType', 'vector');
+    base = fullfile(outdir, [name '_' tag]);
+
+    if ~isfolder(outdir)
+        mkdir(outdir);
+    end
+
+    % PNG (high-res raster)
+    print(fig, [base '.png'], '-dpng', '-r600');
+
+    % PDF (vector)
+    print(fig, [base '.pdf'], '-dpdf');
+
 end

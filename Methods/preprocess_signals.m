@@ -3,33 +3,28 @@ function [raw, bin, t, Fs] = preprocess_signals(data)
 %   [raw, bin, t, Fs] = PREPROCESS_SIGNALS(source) loads the .mat file at
 %   SOURCE, binarizes each analog channel with a hysteresis (Schmitt)
 %   threshold, caps the session at a maximum number of lever presses, trims
-%   to the first press, and returns the processed data.
+%   to first/last press with 10s padding, and returns processed data.
 %
 %   Outputs:
 %     raw  table of trimmed raw analog channels
 %     bin  table of binarized channels (+ Time column)
-%     t    time vector (s), t=0 at first press
+%     t    time vector (s), t=0 at trimmed start
 %     Fs   sampling frequency used
-%
-%   Example:
-%     [raw, bin, t, Fs] = preprocess_signals("session01.mat");
-
-%   voltage data oscillates between -0.9/1 to -830 for laser and 160 to 3658 for lever, sync pulse is about 20-736 
-%   How to set a good threshold for this? Apply TWO SEPARATE THRESHOLDS!
 
     s = load(data);
     max_trials = 400; 
     Fs = 1000; % sampling frequency 
-    raw = table(s.AI01, s.AI02, s.AI06, s.AI07, s.AI08, 'VariableNames', {'Laser','LED','IR_Sensor','Lever','Sync_Pulse'});
 
-    % Implement a Schmitt trigger-style approach with dual thresholds (upper, lower)
-    % Laser thresholding 
+    raw = table(s.AI01, s.AI02, s.AI06, s.AI07, s.AI08, ...
+        'VariableNames', {'Laser','LED','IR_Sensor','Lever','Sync_Pulse'});
+
+    % Laser Schmitt trigger
     voltage_signal_laser = raw.Laser;
     binary_signal_laser = false(size(voltage_signal_laser));
-    current_state_laser = false; % assume starting at LOW
+    current_state_laser = false;
 
     high_threshold_laser = -200;
-    low_threshold_laser = -800;
+    low_threshold_laser  = -800;
 
     for i = 1:length(binary_signal_laser)
         if voltage_signal_laser(i) >= high_threshold_laser
@@ -40,11 +35,11 @@ function [raw, bin, t, Fs] = preprocess_signals(data)
         binary_signal_laser(i) = current_state_laser;
     end
 
-    % Lever thresholding 
+    % Lever Schmitt trigger
     voltage_signal_lever = raw.Lever;
     binary_signal_lever = false(size(voltage_signal_lever)); 
     current_state_lever = false;
-    
+
     high_threshold_lever = 3000;
     low_threshold_lever = 300;
 
@@ -57,28 +52,55 @@ function [raw, bin, t, Fs] = preprocess_signals(data)
         binary_signal_lever(i) = current_state_lever;
     end
 
-    %%% AS WE GET THE VALUES FOR LED, IR, SYNC IMPLEMENT ACCORDINGLY!!!
+    bin = table(double(binary_signal_laser), double(binary_signal_lever), ...
+        'VariableNames', {'Laser','Lever'});
 
-    % Save as bin 
-    bin = table(double(binary_signal_laser), double(binary_signal_lever), 'VariableNames', {'Laser','Lever'});
+    % detect lever events
+    lever_on_idx = find(diff([0; bin.Lever]) == 1);
+    lever_off_idx = find(diff([bin.Lever; 0]) == -1);
 
-    % Trial cap by rising edge 
-    lever_on_idx = find(diff([0; bin.Lever]) == 1);  % one index per press onset
     assert(~isempty(lever_on_idx), 'No lever presses detected... something wrong!');
-    if numel(lever_on_idx) > max_trials
-        cutoff = lever_on_idx(max_trials + 1) - 1;  % last sample of last kept trial
-        raw = raw(1:cutoff, :);
-        bin = bin(1:cutoff, :);
+
+    % align safety
+    if lever_off_idx(1) < lever_on_idx(1)
+        lever_off_idx(1) = [];
+    end
+    if numel(lever_off_idx) < numel(lever_on_idx)
+        lever_off_idx(end+1) = length(bin.Lever);
     end
 
-    % Trim to first lever press
-    first_press = find(diff([0; bin.Lever]) == 1, 1);
-    raw = raw(first_press:end, :);
-    bin = bin(first_press:end, :);
+    % cap trials
+    if numel(lever_on_idx) > max_trials
+        cutoff = lever_on_idx(max_trials + 1) - 1;
+        raw = raw(1:cutoff, :);
+        bin = bin(1:cutoff, :);
+
+        lever_on_idx = find(diff([0; bin.Lever]) == 1);
+        lever_off_idx = find(diff([bin.Lever; 0]) == -1);
+
+        if lever_off_idx(1) < lever_on_idx(1)
+            lever_off_idx(1) = [];
+        end
+        if numel(lever_off_idx) < numel(lever_on_idx)
+            lever_off_idx(end+1) = length(bin.Lever);
+        end
+    end
+
+    % first + last press
+    first_press = lever_on_idx(1);
+    last_press  = lever_on_idx(400);
+
+    pad = round(10 * Fs);
+
+    start_idx = max(1, first_press - pad);
+    end_idx   = min(height(bin), last_press + pad);
+
+    raw = raw(start_idx:end_idx, :);
+    bin = bin(start_idx:end_idx, :);
+
     t = (0:height(bin)-1)' / Fs;
     bin.Time = t;
 
-    % Save as a processed .mat file for downstream analysis
     [folder, name] = fileparts(data);
     outfile = fullfile(folder, name + "_processed.mat");
 
