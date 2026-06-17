@@ -23,8 +23,6 @@ function ev = extract_events(bin, Fs, opts)
         opts.reward_win_s (1,1) double = 0.6
     end
 
-    MAX_ILI_S = opts.max_ili_s;
-
     %% Lever events
     lever_on_idx  = find(diff([false; bin.Lever]) == 1);
     lever_off_idx = find(diff([bin.Lever; false]) == -1);
@@ -107,7 +105,7 @@ function ev = extract_events(bin, Fs, opts)
 
         ILI_raw = ev.lever_on_t(2:end) - ev.lever_off_t(1:end-1);
 
-        ev.ILI_mask = ILI_raw <= MAX_ILI_S;
+        ev.ILI_mask = ILI_raw <= opts.max_ili_s;
         ev.ILI      = ILI_raw(ev.ILI_mask);
 
     else

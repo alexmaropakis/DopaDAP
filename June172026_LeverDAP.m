@@ -37,7 +37,7 @@ for k = 1:numel(data)
         end
         
         % extract all events/metrics for this session
-        ev = extract_events(bin, Fs, max_ili_s=MAX_ILI_S);
+        ev = extract_events(bin, Fs);
 
         % stash signals + events together
         sessions(end+1).name = name;   
@@ -55,3 +55,4 @@ for k = 1:numel(data)
 end
 
 fprintf("\nLoaded %d sessions.\n", numel(sessions));
+
