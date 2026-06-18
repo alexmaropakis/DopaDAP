@@ -181,6 +181,10 @@ function loadSessions_lever(sessionpath, options)
         params.sync.timeCamera.(nm) = cameras(c).t(:)';
         params.sync.commonStartCamera.(nm) = sync.commonStartCamera.(nm);
         params.sync.behaviorOffset.Camera.(nm) = sync.behaviorOffset.Camera.(nm);
+        % Frame window into the untrimmed .avi for the behavioral window. Given
+        % 1:1 CSV-to-video frames, this selects the matching video frames at
+        % analysis time, so the video itself is never cut.
+        params.sync.frameWindow.(nm) = cameras(c).frameWindow;
     end
 
     % Build the DataJoint-compatible timeSeries array (no resampling)
