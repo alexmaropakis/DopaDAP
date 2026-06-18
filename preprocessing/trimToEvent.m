@@ -44,6 +44,17 @@ function [ni, cameras, window] = trimToEvent(ni, cameras, sync, options)
 
     if ~options.trimFrames
         window = [ni.t(1), ni.t(end)];
+        % No crop, but still record the full frame window so downstream code can
+        % rely on the field existing regardless of the trim toggle.
+        for c = 1:numel(cameras)
+            fid = cameras(c).data.frameID;
+            cameras(c).keepFrames = (1:numel(fid))';
+            if ~isempty(fid)
+                cameras(c).frameWindow = [fid(1), fid(end)];
+            else
+                cameras(c).frameWindow = [NaN, NaN];
+            end
+        end
         return;
     end
 
@@ -73,12 +84,25 @@ function [ni, cameras, window] = trimToEvent(ni, cameras, sync, options)
         tc = cameras(c).t;
         keepCam = tc >= tStart & tc <= tEnd;
         cameras(c).data.bin = cameras(c).data.bin(keepCam);
-        cameras(c).data.frameID = cameras(c).data.frameID(keepCam);
+        keptFrameIDs = cameras(c).data.frameID(keepCam);
+        cameras(c).data.frameID = keptFrameIDs;
         if ~isempty(cameras(c).data.frameTime)
             cameras(c).data.frameTime = cameras(c).data.frameTime(keepCam);
         end
         cameras(c).data.table = cameras(c).data.table(keepCam, :);
         cameras(c).t = tc(keepCam) - tStart;
         cameras(c).keepFrames = find(keepCam);
+
+        % Record the true video-frame window from the frame counter, not the
+        % table row indices. With skipped-frame filling, table rows include
+        % synthetic entries that do not exist in the .avi; the frame counter is
+        % the real video frame number. Given 1:1 CSV-to-video correspondence,
+        % this window selects the matching frames from the untrimmed video at
+        % analysis time, so the video never needs to be cut.
+        if ~isempty(keptFrameIDs)
+            cameras(c).frameWindow = [keptFrameIDs(1), keptFrameIDs(end)];
+        else
+            cameras(c).frameWindow = [NaN, NaN];
+        end
     end
 end
