@@ -44,8 +44,8 @@ function loadSessions_lever(sessionpath, options)
 
         options.channels (1,:) string = ["AI01","AI02","AI06","AI07","AI08"]
         options.channelNames (1,:) string = ["Laser","LED","IR_Sensor","Lever","Sync_Pulse"]
-        options.methods (1,:) string = ["schmitt","none","midpoint","schmitt","midpoint"]
-        options.thresholds double = [-200 -800; NaN NaN; NaN NaN; 3000 300; NaN NaN]
+        options.methods (1,:) string = ["schmitt","none","midpoint","schmitt","midpoint"] % make sure to edit with real methods!
+        options.thresholds double = [-200 -800; NaN NaN; NaN NaN; 3000 300; NaN NaN] % make sure to edit with real methods!
         options.eventChannel (1,1) string = "Lever"
         options.syncChannel (1,1) string = "Sync_Pulse"
 
@@ -198,7 +198,7 @@ function loadSessions_lever(sessionpath, options)
 
     % Save outputs. raw/bin and named event channels go to data_; sync to sync_;
     % timeSeries to timeseries_; session metadata already in behavior_.
-    raw = ni.raw; bin = ni.bin; t = ni.t; Fs = ni.Fs; %#ok<NASGU>
+    raw = ni.raw; bin = ni.bin; t = ni.t; Fs = ni.Fs; 
     save(dataOut, 'raw', 'bin', 't', 'Fs', '-append');
     for c = 1:numel(cameras)
         camVar = cameras(c).data;
@@ -269,6 +269,6 @@ function timeSeries = buildTimeSeries(ni, cameras)
             'finalFs', cameras(c).data.camFs, 'demux_freq', [], ...
             'behavior_offset', cameras(c).t(1), ...
             'commonTime', cameras(c).t(:)', ...
-            'data', cameras(c).data.bin(:)'); %#ok<AGROW>
+            'data', cameras(c).data.bin(:)');
     end
 end
