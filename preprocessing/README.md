@@ -1,13 +1,10 @@
-# PraxisDAP — Lever ICSS Preprocessing & Synchronization
+# Lever ICSS Preprocessing & Synchronization
 
 MATLAB pipeline for preprocessing and synchronizing Plexon-recorded lever-press ICSS
 sessions with Bonsai camera recordings. It concatenates raw `.mat` files, binarizes
 analog channels, aligns NIDAQ with up to two cameras via a shared sync pulse, optionally
 trims to the behavioral window, and writes a standard set of output files for downstream
 analysis.
-
-NIDAQ (Plexon) is the single source of truth: it serves as both the reference clock and
-the behavior clock. Every camera is aligned to it.
 
 ## Pipeline at a glance
 
@@ -30,7 +27,7 @@ with different options.
 ## Requirements
 
 - MATLAB (developed against R2021b+ for the `arguments` block and string handling)
-- All eight `.m` files on the MATLAB path
+- All eight `.m` files on the MATLAB methods path
 - `ffmpeg` only if you later add video trimming (not required by the core pipeline)
 
 ## Quick start
@@ -109,8 +106,6 @@ downstream pose estimation (DeepLabCut / SLEAP), where CSV row N must correspond
 frame N.
 
 ## Synchronization
-
-Following the Sabatini pipeline method:
 
 1. Extract sync rising edges per system.
 2. Compute inter-pulse intervals (ISI) and z-score them.
@@ -213,8 +208,6 @@ To locate a NIDAQ event in a camera, find the nearest `commonTime`:
   `params.sync.timeCamera.cam1` / `.cam2`. If the DataJoint loader expects a single
   `timeCamera`, that field shape needs reconciling.
 - **`IR_Sensor` / `LED` thresholds** are not yet set; fill them in `thresholds` when known.
-
-## Roadmap
 
 - `loadSessions_licking` reusing these helpers with the lateralized-licking channel map.
 - Markerless pose estimation (DeepLabCut / SLEAP), with Anipose for 3D from the two camera
