@@ -1,4 +1,4 @@
-# Pre-processing & Synchronization with PraxisDAP
+# PraxisDAP — Lever ICSS Preprocessing & Synchronization
 
 MATLAB pipeline for preprocessing and synchronizing Plexon-recorded lever-press ICSS
 sessions with Bonsai camera recordings. It concatenates raw `.mat` files, binarizes
@@ -136,6 +136,32 @@ the same time window and stay registered.
 The window is `[t(first_event) - padSeconds, t(last_event) + padSeconds]`, with events read
 from `eventChannel`.
 
+### Video is not cut — the frame window is recorded instead
+
+The behavioral data and the camera CSV/time vectors are trimmed, but the `.avi` is **never
+cut**. Given 1:1 CSV-to-video frame correspondence, cutting buys only disk space and risks
+an off-by-N frame offset; the common-time map already lets you pull the behavioral-window
+frames from the full video at analysis time. So instead of cutting, the pipeline records the
+true video-frame window in `params.sync.frameWindow.<cam>` = `[firstFrame lastFrame]`, taken
+from the frame counter (not table rows, so synthetic filled rows do not shift it).
+
+Pull the window's frames from the untrimmed video at analysis time:
+
+```matlab
+fw = params.sync.frameWindow.cam1;          % [firstFrame lastFrame]
+v = VideoReader(aviPath);
+v.CurrentTime = (fw(1)-1) / params.sync.camFs.cam1;
+% read frames fw(1)..fw(2) as needed
+```
+
+If you ever need a physical clip (collaborator, storage), `extractVideoClip` cuts a
+frame-accurate clip from the frame window. It is standalone and optional, not part of the
+main path:
+
+```matlab
+extractVideoClip(aviPath, params.sync.frameWindow.cam1);
+```
+
 ## Outputs
 
 Written to `outputPath` (default the session folder), named by `outputName` (default the
@@ -151,7 +177,8 @@ session folder name):
 
 Key `params.sync` fields: `timeNI`, `timeCamera.<cam>`, `commonStartNI`,
 `commonStartCamera.<cam>`, `behaviorOffset.NI` (0), `behaviorOffset.Camera.<cam>`,
-`behaviorFs`, `camFs.<cam>`, `trimWindow`, `trimmed`.
+`behaviorFs`, `camFs.<cam>`, `frameWindow.<cam>` (`[firstFrame lastFrame]` into the
+untrimmed video), `trimWindow`, `trimmed`.
 
 `timeSeries` entries keep each signal at its native rate (no resampling); `commonTime`
 bridges systems. Fields: `name`, `system` (`NI`/`Cam`), `finalFs`, `demux_freq` (empty —
@@ -174,6 +201,7 @@ To locate a NIDAQ event in a camera, find the nearest `commonTime`:
 | `syncSystems.m`        | NIDAQ-baseline ISI-xcorr sync over up to two cameras        |
 | `assignTimeStamp.m`    | canonical pulse-anchored timestamp fill (Sabatini)         |
 | `trimToEvent.m`        | post-sync common-time crop with cap and padding            |
+| `extractVideoClip.m`   | optional standalone frame-accurate clip extractor          |
 | `checkFrameAlignment.m`| diagnostic for the frame counter and CSV/video counts      |
 
 ## Assumptions to verify against real data
@@ -188,7 +216,7 @@ To locate a NIDAQ event in a camera, find the nearest `commonTime`:
 
 ## Roadmap
 
-- Video trimming to match the CSV/NIDAQ window (ffmpeg by common-time span).
 - `loadSessions_licking` reusing these helpers with the lateralized-licking channel map.
 - Markerless pose estimation (DeepLabCut / SLEAP), with Anipose for 3D from the two camera
-  views, feeding reach kinematics back into the existing reach-to-press metrics.
+  views, feeding reach kinematics back into the existing reach-to-press metrics. Pose runs
+  on the full video using `params.sync.frameWindow` to index the behavioral window.
