@@ -14,6 +14,11 @@ arguments
     options.outputPath string % should be a folder, outputs to session folder if empty
 end
 
+% sessionpath is typed `string` above; force char so fileparts/[] string
+% concatenation downstream behaves like plain text (see the matching fix
+% and comment in analyzeSessions.m).
+sessionpath = char(sessionpath);
+
 %% Load file and select session
 if isfolder(sessionpath)
     session.path = sessionpath;

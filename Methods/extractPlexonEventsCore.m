@@ -1,6 +1,11 @@
-function eventTable = extractPlexonEventsCore(matFile, channelList, options)
+function [eventTable, sessionBounds] = extractPlexonEventsCore(matFile, channelList, options)
 % extractPlexonEventsCore  Convert Plexon AI voltage traces into discrete
 % events using Schmitt (hysteresis) thresholding.
+%
+% sessionBounds = [tStart_s, tEnd_s] spans the full raw recording (across
+% every channel actually loaded, whether or not it had detectable events)
+% -- used by extractPlexonEvents.m to build a gap-filled timeseries table
+% that covers the whole session, not just where events happened.
 
 arguments
     matFile char
@@ -24,6 +29,8 @@ if isempty(channelList)
 end
 
 rows = {};
+sessionStart_s = Inf;
+sessionEnd_s   = -Inf;
 
 for c = 1:length(channelList)
     chName = channelList{c};
@@ -39,6 +46,11 @@ for c = 1:length(channelList)
     dt    = S.([chName '_ts_step']);
     Fs    = 1/dt;
 
+    % Track the full span of the recording regardless of whether this
+    % channel ends up contributing any events below.
+    sessionStart_s = min(sessionStart_s, ts0);
+    sessionEnd_s   = max(sessionEnd_s, ts0 + (length(trace) - 1) * dt);
+
     %% Detect voltage levels (baseline + one or more event levels)
     levels = detectVoltageLevels(trace, options.maxClusters, options.minCountFrac);
     baselineLevel = levels(1);
@@ -51,7 +63,7 @@ for c = 1:length(channelList)
     if length(eventLevels) > 1
         disp(['   ', chName, ': detected ', num2str(length(eventLevels)), ...
               ' distinct event levels -- verify these are real with plotChannels=true, ', ...
-              'not transition/ringing artifacts.']);
+              'not artifacts.']);
     end
 
     %% Determine ONE segmentation threshold based on the LOWEST event level
@@ -119,11 +131,22 @@ for c = 1:length(channelList)
     end
 end
 
+% All time fields are in seconds and all voltage fields are in volts --
+% baked into the column names so the units are unambiguous wherever this
+% table gets read (in MATLAB or otherwise), not just where it's computed.
 eventTable = cell2table(rows, 'VariableNames', ...
-    {'channel','level','peakVoltage','threshLow','threshHigh', ...
-     'onsetSample','offsetSample','onsetTime','offsetTime','duration','Fs'});
+    {'channel','level','peakVoltage_V','threshLow_V','threshHigh_V', ...
+     'onsetSample','offsetSample','onsetTime_s','offsetTime_s','duration_s','Fs_Hz'});
 if ~isempty(eventTable)
-    eventTable = sortrows(eventTable, 'onsetTime');
+    eventTable = sortrows(eventTable, 'onsetTime_s');
+end
+
+% No channel was ever actually loaded (empty/unmatched channelList) --
+% fall back to [0, 0] rather than leaving the Inf/-Inf sentinels in place.
+if isinf(sessionStart_s) || isinf(sessionEnd_s)
+    sessionBounds = [0, 0];
+else
+    sessionBounds = [sessionStart_s, sessionEnd_s];
 end
 
 end

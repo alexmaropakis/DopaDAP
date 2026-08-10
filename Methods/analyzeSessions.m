@@ -18,33 +18,21 @@ function analyzeSessions(sessionpath, options)
 %                         paradigm extractPlexonEvents expects)
 %   'redLED'/'blueLED'/'redLaser'/'blueLaser' - logical, whether that opto
 %                         channel was actually active this session.
-%                         *** REQUIRED for correct channel selection --
-%                         see note below about loadSessionData.m ***
+%                         *** REQUIRED for correct channel selection ***
 %   'redLEDPattern'/'blueLEDPattern'/'redLaserPattern'/'blueLaserPattern'
-%                       - {power, pulseDuration} cell, used only for the
-%                         summary plot annotation, not for channel
-%                         selection (extractPlexonEvents doesn't need
-%                         these -- it reads real pulse timing off the
-%                         data itself)
+%                       - {power, pulseDuration} cell. Not used for channel
+%                         selection (extractPlexonEvents reads real pulse
+%                         timing off the data itself), but the configured
+%                         pulseDuration is forwarded to extractPlexonEvents
+%                         so it can warn if the measured median pulse
+%                         duration doesn't match, and both values are used
+%                         to annotate the summary plot.
 %   'plotBehavior'      - true/false, plot a summary raster of behavior +
 %                         opto events (default true)
 %   'plotChannels'      - true/false, forwarded to extractPlexonEventsCore
 %                         for raw-trace diagnostic plots (default false)
 %   'save'              - true/false, forwarded to extractPlexonEvents,
 %                         saves eventTable into data_*.mat (default true)
-%
-% NOTE ON loadSessionData.m: the current driver call only passes pattern
-% cells, not the on/off flags:
-%   analyzeSessions(sessionList{idx}, task=taskList{idx}, ...
-%       redLEDPattern=redLEDPatternList{idx}, ..., plotBehavior=...)
-% Patterns get built unconditionally for every session regardless of
-% whether sessionParams(s).redLED etc. was true, so their presence can't
-% be used to infer which channels were active. Update the call to also
-% pass the flags, e.g.:
-%   analyzeSessions(sessionList{idx}, task=taskList{idx}, ...
-%       redLED=sessionParams(idx).redLED, blueLED=sessionParams(idx).blueLED, ...
-%       redLaser=sessionParams(idx).redLaser, blueLaser=sessionParams(idx).blueLaser, ...
-%       redLEDPattern=redLEDPatternList{idx}, ..., plotBehavior=...)
 
 arguments
     sessionpath string
@@ -61,6 +49,14 @@ arguments
     options.plotChannels logical = false
     options.save logical = true
 end
+
+% sessionpath is typed `string` above, but everything downstream (disp/[]
+% concatenation with session.name, save()'s filename arg) assumes plain
+% char text -- mixing char literals with a string via [] silently builds a
+% multi-element string array instead of concatenating, which breaks both
+% the log lines and the final save() call. Force char here so fileparts
+% and everything after it stays char.
+sessionpath = char(sessionpath);
 
 %% Resolve session.path to a folder (same logic as loadSessions.m)
 if isfolder(sessionpath)
@@ -85,6 +81,32 @@ thisSessionParams.blueLED   = options.blueLED;
 thisSessionParams.redLaser  = options.redLaser;
 thisSessionParams.blueLaser = options.blueLaser;
 
+% {power, pulseDuration} per opto channel -- built once here and reused
+% below both to tell extractPlexonEvents what pulse duration was actually
+% configured (so it can flag a mismatch against what it measured) and to
+% annotate the summary plot.
+% NOTE: deliberately NOT struct('redLED', options.redLEDPattern, ...) --
+% since each pattern is itself a cell array, struct() with cell-array
+% values builds a struct ARRAY (one element per cell entry) instead of a
+% scalar struct whose fields hold those cells, and optoPatterns.(sig)
+% would then silently return just pattern{1} instead of the {power,
+% duration} pair, breaking pattern{2} below. Plain field assignment avoids
+% that struct() quirk entirely.
+optoPatterns.redLED    = options.redLEDPattern;
+optoPatterns.blueLED   = options.blueLEDPattern;
+optoPatterns.redLaser  = options.redLaserPattern;
+optoPatterns.blueLaser = options.blueLaserPattern;
+optoNames = fieldnames(optoPatterns);
+for i = 1:length(optoNames)
+    sig = optoNames{i};
+    pattern = optoPatterns.(sig);
+    if numel(pattern) >= 2
+        thisSessionParams.([sig 'PulseDuration_ms']) = pattern{2};
+    else
+        thisSessionParams.([sig 'PulseDuration_ms']) = [];
+    end
+end
+
 %% Extract events (paradigm/opto channel selection, Schmitt thresholding, timestamps)
 eventTable = extractPlexonEvents(session, thisSessionParams, ...
     plotChannels=options.plotChannels, ...
@@ -101,7 +123,7 @@ disp(['Summary for ', session.name, ':']);
 for i = 1:length(channelsPresent)
     ch = channelsPresent{i};
     n = sum(strcmp(eventTable.channel, ch));
-    medianDur_ms = median(eventTable.duration(strcmp(eventTable.channel, ch))) * 1000;
+    medianDur_ms = median(eventTable.duration_s(strcmp(eventTable.channel, ch))) * 1000;
     fprintf('   %-12s n=%-6d median duration=%.1f ms\n', ch, n, medianDur_ms);
 end
 
@@ -113,7 +135,7 @@ if options.plotBehavior
     colors = lines(length(channelsPresent));
     for i = 1:length(channelsPresent)
         ch = channelsPresent{i};
-        onsets = eventTable.onsetTime(strcmp(eventTable.channel, ch));
+        onsets = eventTable.onsetTime_s(strcmp(eventTable.channel, ch));
         scatter(onsets, i*ones(size(onsets)), 10, colors(i,:), 'filled');
     end
 
@@ -124,11 +146,8 @@ if options.plotBehavior
 
     % Annotate opto patterns on the plot if provided (label only, not
     % used for channel selection -- extractPlexonEvents reads real
-    % pulse timing off the data itself)
-    optoPatterns = struct( ...
-        'redLED', options.redLEDPattern, 'blueLED', options.blueLEDPattern, ...
-        'redLaser', options.redLaserPattern, 'blueLaser', options.blueLaserPattern);
-    optoNames = fieldnames(optoPatterns);
+    % pulse timing off the data itself). optoPatterns/optoNames were
+    % already built above, alongside thisSessionParams.
     annotationLines = {};
     for i = 1:length(optoNames)
         sig = optoNames{i};
