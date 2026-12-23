@@ -1,83 +1,83 @@
-% loadSessionData
-% Alex Maropakis, 08/07/2026
+% loadSessionData  DopaDAP entry point.
+% Alex Maropakis
+%
+% 1. Pick what to run: a session folder, an animal's folder (every session in
+%    it comes along), or the Recordings folder itself. Run
+%    organizeRecordingFiles.m first if the recordings are still loose files.
+% 2. In one dialog, set each session's paradigm and stim type, tick reprocess
+%    and pick the analyses to run. Everything else -- animal, date, power,
+%    pulse duration, delay -- is read off the filename.
+% 3. Each session is processed into <session>_processed.mat: its events, a
+%    gap-filled timeline, and its parameters. A session that already has that
+%    file is reused as-is unless reprocess was ticked for it.
+% 4. The selected analyses run on the result.
 
 clear; close all; loadDopaDAP;
 
-% Select sessions via uipickfiles
-% Make sure to have run organizeRecordingFiles.m first to sort each .mat
-% file into its own session folder per animal
-sessionList = uipickfiles('FilterSpec',osPathSwitch('/Users/alexmaropakis/Projects/Project_Dopamine/Recordings'));
+recordingsDir = osPathSwitch('/Users/alexmaropakis/Projects/Project_Dopamine/Recordings');
 
-[analysisParams, canceled] = inputAnalysisParams(sessionList, plotBehavior=false)
+% A control animal, if named, is left out of the cohort figures and compared
+% in its own (Experiment_VsControl). Empty: every animal is treated alike.
+controlAnimal = '';
 
-if canceled; return; end
-
-% Select session params
-[sessionParams,canceled] = inputSessionParams(sessionList, ...
-                                paradigm=1, ...
-                                redLED=false, ...
-                                blueLED=true, ...
-                                redLaser=false, ...
-                                blueLaser=false, ...
-                                redLEDPower=1, blueLEDPower=1, ...
-                                redLaserPower=2, blueLaserPower=2, ...
-                                redLEDPulseDuration=500, blueLEDPulseDuration=500, ...
-                                redLaserPulseDuration=500, blueLaserPulseDuration=500)
-if canceled; return; end
-
-taskList = cell(size(sessionList));
-taskOptions = {'lever', 'licking'}; % 1 = lever, 2 = licking
-redLEDFlagList = cell(size(sessionList));
-blueLEDFlagList = cell(size(sessionList));
-redLaserFlagList = cell(size(sessionList));
-blueLaserFlagList = cell(size(sessionList));
-redLEDPatternList = cell(size(sessionList));
-blueLEDPatternList = cell(size(sessionList));
-redLaserPatternList = cell(size(sessionList));
-blueLaserPatternList = cell(size(sessionList));
-
-for s = 1:length(sessionList)
-    taskList{s} = taskOptions{sessionParams(s).Paradigm};
-    % Baseline/no-opto sessions ignore whatever the checkboxes say and run
-    % with every opto channel off, so only the paradigm's behavior
-    % channels get extracted.
-    redLEDFlagList{s} = sessionParams(s).redLED && ~sessionParams(s).baseline;
-    blueLEDFlagList{s} = sessionParams(s).blueLED && ~sessionParams(s).baseline;
-    redLaserFlagList{s} = sessionParams(s).redLaser && ~sessionParams(s).baseline;
-    blueLaserFlagList{s} = sessionParams(s).blueLaser && ~sessionParams(s).baseline;
-    redLEDPatternList{s} = {sessionParams(s).redLEDPower,sessionParams(s).redLEDPulseDuration};
-    blueLEDPatternList{s} = {sessionParams(s).blueLEDPower,sessionParams(s).blueLEDPulseDuration};
-    redLaserPatternList{s} = {sessionParams(s).redLaserPower,sessionParams(s).redLaserPulseDuration};
-    blueLaserPatternList{s} = {sessionParams(s).blueLaserPower,sessionParams(s).blueLaserPulseDuration};
+%% Select sessions -- a session folder, an animal's folder, or Recordings
+picked = uipickfiles('FilterSpec', recordingsDir, ...
+    'Prompt', 'Select sessions, or an animal folder to take all of its sessions');
+if ~iscell(picked) || isempty(picked)
+    disp('loadSessionData: nothing selected.'); return
 end
 
-% Run each session
-for s = 1:length(sessionList)
-    close all;
-    clearvars -except s sessionList errorSessionIdx analysisParams sessionParams taskList reloadAll ...
-        redLEDFlagList blueLEDFlagList redLaserFlagList blueLaserFlagList ...
-        redLEDPatternList blueLEDPatternList redLaserPatternList blueLaserPatternList
-    idx = s; % loop through all
-    dirsplit = strsplit(sessionList{idx},filesep);
-    sessionName = dirsplit{end}; clear dirsplit
-try
-        loadSessions(sessionList{idx});
-        analyzeSessions(sessionList{idx}, ...
-            task=taskList{idx}, ...
-            redLED=redLEDFlagList{idx}, ...
-            blueLED=blueLEDFlagList{idx}, ...
-            redLaser=redLaserFlagList{idx}, ...
-            blueLaser=blueLaserFlagList{idx}, ...
-            redLEDPattern=redLEDPatternList{idx}, ...
-            blueLEDPattern=blueLEDPatternList{idx}, ...
-            redLaserPattern=redLaserPatternList{idx}, ...
-            blueLaserPattern=blueLaserPatternList{idx}, ...
-            plotBehavior=analysisParams(idx).plotBehavior);
-catch ME
+sessionList = findSessionFolders(picked);
+if isempty(sessionList)
+    warning('loadSessionData: no recordings found in the selection.'); return
+end
+fprintf('Found %d session(s) in %d selected item(s).\n', numel(sessionList), numel(picked));
+
+%% Set up every session and pick the analyses, in one dialog
+[selection, analyses, canceled] = inputSessionParams(sessionList);
+if canceled
+    disp('loadSessionData: canceled.'); return
+end
+
+%% Process every session
+sessions = struct([]);
+for s = 1:numel(sessionList)
+    try
+        session = loadSession(sessionList{s}, selection(s));
+        if isempty(sessions)
+            sessions = session;
+        else
+            sessions(end+1) = session; %#ok<SAGROW>
+        end
+    catch ME
+        warning('Session %s failed -- skipped.', sessionList{s});
         disp(getReport(ME));
-        warning(['Session ', sessionName, ' has an error, skipped!!!']);
-continue
+    end
 end
+
+if isempty(sessions)
+    warning('loadSessionData: no session could be processed.'); return
 end
-close all;
-return
+
+%% Run the selected analyses
+if ismember('plotSession', analyses)
+    for s = 1:numel(sessions)
+        plotSession(sessions(s));
+        close all;
+    end
+end
+
+if ismember('plotAnimal', analyses)
+    % Grouped case-insensitively -- the same animal is not always typed the
+    % same way from one filename to the next.
+    [~, ~, animalIdx] = unique(lower({sessions.animal}));
+    for a = 1:max(animalIdx)
+        plotAnimal(sessions(animalIdx == a));
+    end
+end
+
+if ismember('plotExperiment', analyses)
+    plotExperiment(sessions, controlAnimal=controlAnimal);
+end
+
+fprintf('\nDone: %d of %d session(s) processed.\n', numel(sessions), numel(sessionList));

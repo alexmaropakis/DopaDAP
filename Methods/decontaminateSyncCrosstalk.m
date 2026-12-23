@@ -1,62 +1,86 @@
-function [eventTable, nRemoved, refDuration_ms] = decontaminateSyncCrosstalk(eventTable, optoChannels, syncChannels, options)
-% decontaminateSyncCrosstalk  Strip opto-channel events that are actually
-% sync-pulse crosstalk, not real stim.
+function [eventTable, nRemoved] = decontaminateSyncCrosstalk(eventTable, optoSignals, syncSignals, pulseDuration_ms, options)
+% decontaminateSyncCrosstalk  Drop stim-channel events that are really a sync
+% pulse bleeding across, not light.
 %
-% The sync line (AI08) is known to bleed into a nearby opto channel
-% (observed on blueLED/AI06) and cross the Schmitt threshold there too,
-% getting misdetected as a genuine stim pulse. These crosstalk artifacts
-% are short and match the sync channel's own pulse width, unlike real opto
-% pulses -- so any opto-channel event whose duration lands close to the
-% sync pulse duration gets dropped entirely (flattened back to baseline,
-% as if it never fired), rather than being counted as real stim.
+% A sync line bleeds into neighbouring stim channels hard enough to cross
+% their threshold (seen on blueLED/AI06, which sits between the two rigs' sync
+% lines on AI05 and AI08), where it would otherwise be counted as a genuine
+% pulse. Crosstalk gives itself away twice over: it happens while a sync line
+% is actually high, and it is as short as a sync pulse rather than as long as
+% the stim this session delivered. Both have to hold before an event is
+% removed. Every sync line in the recording is checked, including the other
+% rig's -- it is often left running through a whole session.
+%
+% SAFETY: if this session's own stim pulses are about as long as a sync pulse,
+% the two cannot be told apart, so that sync line is skipped with a warning --
+% leaving a little crosstalk in is far better than silently deleting real stim.
 %
 % INPUTS
-%   eventTable   - full session eventTable (needs 'channel','duration_s')
-%   optoChannels - cell array of channel names to check, e.g. the
-%                  extractPlexonEvents.m optoFlags list
-%   syncChannels - cell array of sync channel names, e.g. {'syncPulse'}
-%                  (default {} -- nothing to measure, falls back to
-%                  options.syncPulseDuration_ms)
-%   options.syncPulseDuration_ms double = 50 -- fallback reference
-%                  duration if this session has no detected sync events to
-%                  measure directly (empirically, sync crosstalk is ~50ms)
-%   options.tolFrac double = 0.3 -- match tolerance, as a fraction of the
-%                  reference sync duration
-%
-% OUTPUTS
-%   eventTable     - same table with contaminated rows removed
-%   nRemoved       - how many rows got dropped (for logging)
-%   refDuration_ms - the reference duration actually used (measured from
-%                  this session's own sync events when available, else
-%                  the fallback) -- also for logging
+%   eventTable       - labeled event table from extractEvents.m
+%   optoSignals      - stim channel names active this session
+%   syncSignals      - every sync channel name in the recording
+%   pulseDuration_ms - stim pulse duration this session delivered (from the
+%                      filename); [] skips the "is it really stim?" check
+%   options.tolFrac  - duration match tolerance, as a fraction of the
+%                      reference duration
 
 arguments
-    eventTable
-    optoChannels cell
-    syncChannels cell = {}
-    options.syncPulseDuration_ms double = 50
+    eventTable table
+    optoSignals cell
+    syncSignals cell
+    pulseDuration_ms double = []
     options.tolFrac double = 0.3
 end
 
 nRemoved = 0;
-refDuration_ms = options.syncPulseDuration_ms;
-
-if isempty(eventTable)
+if isempty(eventTable) || isempty(optoSignals)
     return
 end
 
-% Prefer this session's OWN measured sync pulse duration over the
-% hardcoded fallback -- more robust to any hardware/timing drift.
-syncRows = ismember(eventTable.channel, syncChannels);
-if any(syncRows)
-    refDuration_ms = median(eventTable.duration_s(syncRows)) * 1000;
+duration_ms = eventTable.duration_s * 1000;
+isCrosstalk = false(height(eventTable), 1);
+
+for s = 1:numel(syncSignals)
+    syncRows = eventTable.channel == syncSignals{s};
+    if ~any(syncRows)
+        continue
+    end
+
+    syncDuration_ms = median(duration_ms(syncRows));
+    if ~isempty(pulseDuration_ms) && ...
+            abs(pulseDuration_ms - syncDuration_ms) <= options.tolFrac * syncDuration_ms
+        warning(['decontaminateSyncCrosstalk: this session''s stim pulses (%g ms) are as long as a ', ...
+            '%s pulse (%.0f ms), so the two cannot be told apart -- skipping that line.'], ...
+            pulseDuration_ms, syncSignals{s}, syncDuration_ms);
+        continue
+    end
+
+    syncOnset  = eventTable.onsetTime_s(syncRows);
+    syncOffset = eventTable.offsetTime_s(syncRows);
+
+    for o = 1:numel(optoSignals)
+        optoRows = find(eventTable.channel == optoSignals{o});
+        if isempty(optoRows)
+            continue
+        end
+
+        looksLikeSync = abs(duration_ms(optoRows) - syncDuration_ms) <= options.tolFrac * syncDuration_ms;
+        if ~isempty(pulseDuration_ms)
+            looksLikeSync = looksLikeSync & ...
+                abs(duration_ms(optoRows) - pulseDuration_ms) > options.tolFrac * pulseDuration_ms;
+        end
+
+        duringSync = arrayfun(@(on, off) any(syncOnset <= off & syncOffset >= on), ...
+            eventTable.onsetTime_s(optoRows), eventTable.offsetTime_s(optoRows));
+
+        isCrosstalk(optoRows(looksLikeSync & duringSync)) = true;
+    end
 end
 
-optoRows = ismember(eventTable.channel, optoChannels);
-measuredDuration_ms = eventTable.duration_s * 1000;
-isContamination = optoRows & abs(measuredDuration_ms - refDuration_ms) <= options.tolFrac * refDuration_ms;
-
-nRemoved = sum(isContamination);
-eventTable = eventTable(~isContamination, :);
+nRemoved = sum(isCrosstalk);
+if nRemoved > 0
+    warning('decontaminateSyncCrosstalk: removed %d stim event(s) that were sync crosstalk.', nRemoved);
+    eventTable = eventTable(~isCrosstalk, :);
+end
 
 end

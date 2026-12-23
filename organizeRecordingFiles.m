@@ -1,78 +1,68 @@
-% organizeRecordingFiles
-% Alex Maropakis, 08/10/2026
-% Purpose: For each folder you select under Recordings, move any loose
-%          top-level .mat file into its own same-named subfolder (mirroring
-%          the per-session layout already used under figures/<sessionName>/).
-%          .mat files that already have a matching subfolder are left alone.
+% organizeRecordingFiles  Give every recording its own folder.
+% Alex Maropakis
+%
+% The rest of the pipeline expects one session per folder, named after the
+% recording inside it. This moves any loose .mat sitting at the top level of
+% the folders you select into a subfolder of its own name; recordings that
+% already have one are left alone. Nothing moves until you confirm the list.
 
 clear; close all; loadDopaDAP;
 
-%% Select folders to organize
-picked = uipickfiles('FilterSpec', osPathSwitch('/Users/alexmaropakis/Projects/Project_Dopamine/Recordings'));
-if isequal(picked, 0) || isempty(picked)
-    disp('organizeRecordingFiles: nothing selected, exiting.');
-    return
+recordingsDir = osPathSwitch('/Users/alexmaropakis/Projects/Project_Dopamine/Recordings');
+
+%% Select the folders to organize
+picked = uipickfiles('FilterSpec', recordingsDir, 'Prompt', 'Select folders to organize');
+if ~iscell(picked) || isempty(picked)
+    disp('organizeRecordingFiles: nothing selected.'); return
 end
 
-isPickedFolder = cellfun(@isfolder, picked);
-if any(~isPickedFolder)
-    warning('organizeRecordingFiles: ignoring %d selected item(s) that are not folders.', sum(~isPickedFolder));
+folders = picked(cellfun(@isfolder, picked));
+if numel(folders) < numel(picked)
+    warning('Ignoring %d selected item(s) that are not folders.', numel(picked) - numel(folders));
 end
-folders = picked(isPickedFolder);
 if isempty(folders)
-    disp('organizeRecordingFiles: no folders selected, exiting.');
-    return
+    disp('organizeRecordingFiles: no folders selected.'); return
 end
 
-%% Build the list of planned moves
-sources = {};
+%% Plan the moves
+sources      = {};
 destinations = {};
-alreadyOrganizedCount = 0;
+nAlreadyDone = 0;
 
-for f = 1:length(folders)
-    folder = folders{f};
-    matFiles = dir(fullfile(folder, '*.mat'));
-    for m = 1:length(matFiles)
-        source = fullfile(matFiles(m).folder, matFiles(m).name);
-        [~, baseName] = fileparts(matFiles(m).name);
-        destFolder = fullfile(folder, baseName);
-        if isfolder(destFolder)
-            alreadyOrganizedCount = alreadyOrganizedCount + 1;
+for f = 1:numel(folders)
+    recordings = dir(fullfile(folders{f}, '*.mat'));
+    for m = 1:numel(recordings)
+        [~, baseName] = fileparts(recordings(m).name);
+        destination = fullfile(folders{f}, baseName);
+        if isfolder(destination)
+            nAlreadyDone = nAlreadyDone + 1;
             continue
         end
-        sources{end+1} = source; %#ok<AGROW>
-        destinations{end+1} = destFolder; %#ok<AGROW>
+        sources{end+1}      = fullfile(recordings(m).folder, recordings(m).name); %#ok<SAGROW>
+        destinations{end+1} = destination; %#ok<SAGROW>
     end
 end
 
-%% Preview
-disp('*********** organizeRecordingFiles: planned moves ***********');
 if isempty(sources)
-    disp('Nothing to do -- every .mat file already has its own folder.');
-    fprintf('(%d file(s) already organized)\n', alreadyOrganizedCount);
+    fprintf('Nothing to do -- all %d recording(s) already have their own folder.\n', nAlreadyDone);
     return
 end
 
-for i = 1:length(sources)
+%% Confirm, then move
+disp('*********** planned moves ***********');
+for i = 1:numel(sources)
     fprintf('%s\n  -> %s\n', sources{i}, destinations{i});
 end
-fprintf('\n%d file(s) will be moved into their own folder (%d already organized, skipped).\n', ...
-    length(sources), alreadyOrganizedCount);
+fprintf('\n%d file(s) to move, %d already organized.\n', numel(sources), nAlreadyDone);
 
-%% Confirm
-answer = input('Proceed with these moves? (y/n): ', 's');
-if isempty(answer) || ~strcmpi(answer(1), 'y')
-    disp('organizeRecordingFiles: aborted, no changes made.');
-    return
+if ~strncmpi(input('Proceed? (y/n): ', 's'), 'y', 1)
+    disp('organizeRecordingFiles: aborted, nothing moved.'); return
 end
 
-%% Execute
-movedCount = 0;
-for i = 1:length(sources)
+for i = 1:numel(sources)
     mkdir(destinations{i});
     movefile(sources{i}, destinations{i});
-    fprintf('Moved: %s -> %s\n', sources{i}, destinations{i});
-    movedCount = movedCount + 1;
+    fprintf('Moved: %s\n', sources{i});
 end
 
-fprintf('\nDone! Moved %d file(s), %d already organized, skipped.\n', movedCount, alreadyOrganizedCount);
+fprintf('\nDone! Moved %d file(s).\n', numel(sources));
